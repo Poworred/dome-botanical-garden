@@ -9,12 +9,13 @@ using UnityEngine.XR;
 namespace Mushroom.Dome
 {
     /// <summary>
-    /// 360° 视频版：播放菩萨用他自己的程序渲出的整首 8K 单目全景
-    /// （和穹顶成片同一套渲染、时间线、调色；泛光、白闪、曝光都已经在画面里），画在包住头部的大球内侧。
-    /// 这是菩萨在源码说明里给 VR 的建议路线：花离观众至少 15 米，单目足够；按这个画质一体机实时跑不动。
+    /// 穹顶植物园的播放器（场景加载后自动启动，不用改场景文件）：播放菩萨用他自己的程序渲出的整首 8K 单目全景
+    /// （和穹顶成片同一套渲染、时间线、调色；泛光、白闪、曝光都已经在画面里）。
+    /// 默认投到按场地尺寸建的穹顶屏上，屏下沿落在真实地板上；按 X 切换成包住头部的大球（无限远单目全景）。
+    /// 这是菩萨在源码说明里给 VR 的建议路线：花离观众至少 15 米，单目足够；按这个画质一体机实时跑不动，所以不做实时渲染。
     /// 视频文件放在应用的外部存储目录：adb push 到 /sdcard/Android/data/&lt;包名&gt;/files/filtered_noise_360.mp4。
-    /// 没有这个文件时不启动，走原来的实时版本（DomeScene）。
-    /// 手柄：右摇杆左右 = 上一个 / 下一个世界；左摇杆左右 = 后退 / 前进 10 秒；A = 从头播；B = 暂停 / 继续。
+    /// 没有这个文件时，眼前显示提示和应放的位置。
+    /// 手柄：右摇杆左右 = 上一个 / 下一个世界；左摇杆左右 = 后退 / 前进 10 秒；A = 从头播；B = 暂停 / 继续；X = 穹顶 / 大球。
     /// 摘下头显再戴上时重新对齐朝向，离开超过 20 秒从头播。
     /// </summary>
     public class VideoDome : MonoBehaviour
@@ -51,7 +52,12 @@ namespace Mushroom.Dome
         long _lastFrame = -1;
         int _videoFrames;
 
-        public static void Boot() => new GameObject("MushroomVideoDome").AddComponent<VideoDome>();
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot()
+        {
+            if (FindAnyObjectByType<VideoDome>() != null) return;
+            new GameObject("MushroomVideoDome").AddComponent<VideoDome>();
+        }
 
         void Start()
         {
@@ -67,6 +73,14 @@ namespace Mushroom.Dome
                 if (data != null) data.renderPostProcessing = false;
             }
             foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None)) l.enabled = false;
+
+            if (!Available)
+            {
+                // 没有实时渲染可退：眼前一直显示缺视频的提示和应放的位置
+                Debug.LogError("[Video] file missing: " + VideoPath);
+                _hudUntil = float.PositiveInfinity;
+                return;
+            }
 
             // 开 mip：穹顶上按像素缩小倍数取样（远处、斜看处不闪），地面溢光取高 mip 当模糊
             _rt = new RenderTexture(8192, 4096, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
@@ -121,7 +135,7 @@ namespace Mushroom.Dome
             _align = StartCoroutine(Align(0.6f));
         }
 
-        // 按场地尺寸的穹顶屏（DomeGeometry，和实时版同一套）+ 46 m 见方的黑色漫反射地面
+        // 按场地尺寸的穹顶屏（DomeGeometry）+ 46 m 见方的黑色漫反射地面
         void BuildDome(Shader domeSh, Shader floorSh)
         {
             _domeMat = new Material(domeSh) { mainTexture = _rt };
@@ -204,7 +218,7 @@ namespace Mushroom.Dome
 
         void Update()
         {
-            if (_vp == null) return;
+            if (_vp == null) { UpdateHud(); return; }
             HandleInput();
             if (_vp.frame != _lastFrame)
             {
@@ -303,15 +317,21 @@ namespace Mushroom.Dome
             }
             _hud.gameObject.SetActive(on);
             if (!on) return;
-            float t = (float)_vp.time;
-            int i = WorldAt(t);
-            string s = $"{i + 1:00} {WorldName[i]}   {Fmt(t)} / {Fmt((float)_vp.length)}{(_paused ? "   PAUSED" : "")}   [{(_sphereMode ? "SPHERE" : "DOME")}]";
+            string s;
+            if (_vp == null) s = $"VIDEO NOT FOUND\nput {FileName} in\n{Application.persistentDataPath}";
+            else
+            {
+                float t = (float)_vp.time;
+                int i = WorldAt(t);
+                s = $"{i + 1:00} {WorldName[i]}   {Fmt(t)} / {Fmt((float)_vp.length)}{(_paused ? "   PAUSED" : "")}   [{(_sphereMode ? "SPHERE" : "DOME")}]";
+            }
             if (_hud.text != s) _hud.text = s;
             if (_font != null) _hudMat.mainTexture = _font.material.mainTexture;
             if (!_hudScaled)
             {
+                // 每行字高 3 cm（0.9 m 外）
                 float h = _hud.GetComponent<MeshRenderer>().bounds.size.y;
-                if (h > 1e-5f) { _hud.transform.localScale *= 0.03f / h; _hudScaled = true; }
+                if (h > 1e-5f) { _hud.transform.localScale *= 0.03f * s.Split('\n').Length / h; _hudScaled = true; }
             }
         }
 
@@ -324,7 +344,8 @@ namespace Mushroom.Dome
             if (_font == null || sh == null) { _hudUntil = 0f; return; }
             var go = new GameObject("Hud");
             go.transform.SetParent(cam.transform, false);
-            go.transform.localPosition = new Vector3(0f, -0.2f, 0.9f);
+            // 播放信息放在视线下方；缺视频的提示放在正前方
+            go.transform.localPosition = new Vector3(0f, _vp == null ? 0f : -0.2f, 0.9f);
             _hud = go.AddComponent<TextMesh>();
             _hud.font = _font;
             _hud.fontSize = 64;

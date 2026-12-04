@@ -2,6 +2,8 @@
 
 PICO 头显上的沉浸式穹顶：观众站在穹顶中央，屏面上的天空、图案和花园随一首约 3 分 23 秒的曲子生长、变化。
 
+应用播放一段 8K 360° 全景视频，并把它投到按场地尺寸搭的穹顶屏上，不做实时渲染。
+
 ## 环境
 
 - Unity 6000.3.25f1
@@ -10,19 +12,24 @@ PICO 头显上的沉浸式穹顶：观众站在穹顶中央，屏面上的天空
 
 ## 结构
 
-- 构建场景只有 `Assets/Scenes/SampleScene.unity`。穹顶不在场景文件里，场景加载后由 `Assets/Dome/Scripts/DomeScene.cs` 自动生成。
-- 运行时有两种模式：
-  - **视频模式**：头显里有 360° 全景视频时，由 `VideoDome.cs` 播放该视频。
-  - **实时模式**：没有视频时，由 `DomeScene.cs`、`Garden.cs`、`ShowController.cs` 实时渲染。分段表在 `Assets/Dome/Resources/Show/show.json`，shader 在 `Assets/Dome/Resources/Shaders/`。
-- 整首音频和分轨驱动数据在 `Assets/Mushroom/Resources/Audio/`（`mushroom_full.wav` 是整首混音）。
+- 构建场景只有 `Assets/Scenes/SampleScene.unity`。播放器不在场景文件里，场景加载后由 `Assets/Dome/Scripts/VideoDome.cs` 自动启动。
+- 穹顶屏的网格由 `Assets/Dome/Scripts/DomeGeometry.cs` 按场地尺寸生成，着色器在 `Assets/Dome/Resources/Shaders/`。
+- 声音用的是视频自带的音轨，工程里没有单独的音频文件。
 
-## 360° 视频（上架版本必须带上）
+## 观看方式和操作
 
-头显里应该看到的是这段视频：野菩萨原作整首的 8K 360° 单目全景，8192 × 4096、30 fps、3 分 22 秒、H.265，带整首混音。它用原作源码渲出，已核对与原版成片逐帧一致。工程里的实时渲染只是没有视频时的备用，效果和原作差很多，不能作为上架版本。
+- **穹顶**（默认）：视频投到按场地尺寸建的穹顶屏上，屏下沿落在真实地板上。
+- **大球**：按 X 切换，视频贴在包住头部的大球内侧，和普通 360° 全景一样。
+- **手柄**：右摇杆左右 = 上一段 / 下一段（共 11 段）；左摇杆左右 = 后退 / 前进 10 秒；A = 从头播；B = 暂停 / 继续；X = 穹顶 / 大球。
+- 摘下头显再戴上会重新对齐朝向；离开超过 20 秒，回来时从头播。
+
+## 360° 视频（必须和应用一起交付）
+
+野菩萨原作整首的 8K 360° 单目全景：8192 × 4096、30 fps、3 分 22.7 秒、H.265，带整首混音。
 
 - **下载**：本仓库 Releases 里的 `filtered_noise_360.mp4`（1,734,164,922 字节）。文件超过 GitHub 单个文件 100 MB 的上限，所以不在 git 里。
 - **校验**：SHA256 `06e86b975c173da9a412ae6263c2f3a77819dec4c82004779ced578a31b76fc2`
-- **应用怎么找视频**：启动时只检查 `Application.persistentDataPath/filtered_noise_360.mp4`，也就是 `/sdcard/Android/data/<包名>/files/filtered_noise_360.mp4`。有就播视频（`Assets/Dome/Scripts/VideoDome.cs`），没有就退回实时版（`DomeScene.cs`）。
+- **应用怎么找视频**：启动时只读 `Application.persistentDataPath/filtered_noise_360.mp4`，也就是 `/sdcard/Android/data/<包名>/files/filtered_noise_360.mp4`。找不到时，眼前会显示 `VIDEO NOT FOUND` 和应放的位置。
 - **在头显上测试**：
 
   ```bash
