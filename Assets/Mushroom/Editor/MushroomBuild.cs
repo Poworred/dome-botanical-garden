@@ -35,7 +35,7 @@ namespace Mushroom.EditorTools
             // 上架信息（按 VibeLab 规则）：版本号写成 V主.次.修，且必须和 APK 的 versionName 一致；
             // 启动图标和商店图标用同一张图（PICO World/上架准备/assets/icon.jpg 由同一张原图转成）。
             // 包名、自定义签名不在这里改：VibeLab 要求关闭自定义签名，改包名要整套重新导出。
-            PlayerSettings.productName = "毒蘑菇";
+            PlayerSettings.productName = "穹顶植物园";
             PlayerSettings.bundleVersion = "V1.0.0";
             var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Mushroom/Icon/icon_1024.png");
             if (icon != null) PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);

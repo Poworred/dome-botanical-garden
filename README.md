@@ -32,5 +32,5 @@ adb push filtered_noise_360.mp4 /sdcard/Android/data/com.example.mushroom.unity/
 
 ## 当前应用信息
 
-- 应用名（`productName`）：毒蘑菇
+- 应用名（`productName`）：穹顶植物园
 - 包名：`com.example.mushroom.unity`（占位，上架前按 PICO World 的要求修改）
