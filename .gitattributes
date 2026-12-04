@@ -1,0 +1,2 @@
+# 视频超过 GitHub 普通文件 100 MB 的上限，用 Git LFS 存
+Assets/StreamingAssets/*.mp4 filter=lfs diff=lfs merge=lfs -text

@@ -13,16 +13,16 @@ namespace Mushroom.Dome
     /// （和穹顶成片同一套渲染、时间线、调色；泛光、白闪、曝光都已经在画面里）。
     /// 默认投到按场地尺寸建的穹顶屏上，屏下沿落在真实地板上；按 X 切换成包住头部的大球（无限远单目全景）。
     /// 这是菩萨在源码说明里给 VR 的建议路线：花离观众至少 15 米，单目足够；按这个画质一体机实时跑不动，所以不做实时渲染。
-    /// 视频文件放在应用的外部存储目录：adb push 到 /sdcard/Android/data/&lt;包名&gt;/files/filtered_noise_360.mp4。
-    /// 没有这个文件时，眼前显示提示和应放的位置。
+    /// 视频随安装包一起打包：放在 Assets/StreamingAssets/filtered_noise_360.mp4（仓库里用 Git LFS 存），
+    /// 打包时原样进安装包，运行时直接从安装包里读。读不到时，眼前显示提示。
     /// 手柄：右摇杆左右 = 上一个 / 下一个世界；左摇杆左右 = 后退 / 前进 10 秒；A = 从头播；B = 暂停 / 继续；X = 穹顶 / 大球。
     /// 摘下头显再戴上时重新对齐朝向，离开超过 20 秒从头播。
     /// </summary>
     public class VideoDome : MonoBehaviour
     {
         public const string FileName = "filtered_noise_360.mp4";
-        public static string VideoPath => Path.Combine(Application.persistentDataPath, FileName);
-        public static bool Available => File.Exists(VideoPath);
+        // 安卓上是安装包内的地址（jar:file://…/base.apk!/assets/…），VideoPlayer 可以直接播
+        public static string VideoUrl => Path.Combine(Application.streamingAssetsPath, FileName);
 
         // 菩萨的 11 个世界（成片时间，秒；README 的时间表）
         static readonly float[] WorldT = { 0f, 14.97f, 37.27f, 52.13f, 67.00f, 96.73f, 111.57f, 126.43f, 148.73f, 156.17f, 178.43f };
@@ -51,6 +51,7 @@ namespace Mushroom.Dome
         int _fpsN;
         long _lastFrame = -1;
         int _videoFrames;
+        bool _missing;   // 安装包里读不到视频
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -73,14 +74,6 @@ namespace Mushroom.Dome
                 if (data != null) data.renderPostProcessing = false;
             }
             foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None)) l.enabled = false;
-
-            if (!Available)
-            {
-                // 没有实时渲染可退：眼前一直显示缺视频的提示和应放的位置
-                Debug.LogError("[Video] file missing: " + VideoPath);
-                _hudUntil = float.PositiveInfinity;
-                return;
-            }
 
             // 开 mip：穹顶上按像素缩小倍数取样（远处、斜看处不闪），地面溢光取高 mip 当模糊
             _rt = new RenderTexture(8192, 4096, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
@@ -114,23 +107,29 @@ namespace Mushroom.Dome
             _vp = gameObject.AddComponent<VideoPlayer>();
             _vp.playOnAwake = false;
             _vp.source = VideoSource.Url;
-            _vp.url = VideoPath;
+            _vp.url = VideoUrl;
             _vp.renderMode = VideoRenderMode.RenderTexture;
             _vp.targetTexture = _rt;
             _vp.audioOutputMode = VideoAudioOutputMode.Direct;
             _vp.isLooping = true;
             _vp.skipOnDrop = true;
             _vp.waitForFirstFrame = true;
-            _vp.errorReceived += (v, msg) => Debug.LogError("[Video] error: " + msg);
+            _vp.errorReceived += (v, msg) =>
+            {
+                // 没有实时渲染可退：读不到视频就一直在眼前显示提示
+                Debug.LogError("[Video] error: " + msg + " url=" + VideoUrl);
+                _missing = true;
+                _hudUntil = float.PositiveInfinity;
+            };
             _vp.prepareCompleted += v =>
             {
-                Debug.Log($"[Video] prepared {v.width}x{v.height} {v.frameRate:F2}fps {v.length:F1}s tracks={v.audioTrackCount} codec-path={VideoPath}");
+                Debug.Log($"[Video] prepared {v.width}x{v.height} {v.frameRate:F2}fps {v.length:F1}s tracks={v.audioTrackCount} url={VideoUrl}");
                 float start = StartExtra();
                 if (start > 0f) v.time = start;
                 v.Play();
             };
             _vp.frameDropped += v => _videoFrames--;
-            Debug.Log($"[Video] boot, file {new FileInfo(VideoPath).Length / 1e9:F2} GB");
+            Debug.Log("[Video] boot, url " + VideoUrl);
             _vp.Prepare();
             _align = StartCoroutine(Align(0.6f));
         }
@@ -218,7 +217,7 @@ namespace Mushroom.Dome
 
         void Update()
         {
-            if (_vp == null) { UpdateHud(); return; }
+            if (_vp == null || _missing) { UpdateHud(); return; }
             HandleInput();
             if (_vp.frame != _lastFrame)
             {
@@ -318,7 +317,7 @@ namespace Mushroom.Dome
             _hud.gameObject.SetActive(on);
             if (!on) return;
             string s;
-            if (_vp == null) s = $"VIDEO NOT FOUND\nput {FileName} in\n{Application.persistentDataPath}";
+            if (_missing || _vp == null) s = $"VIDEO NOT FOUND\n{FileName} is not in this build\nrebuild with Assets/StreamingAssets/{FileName}";
             else
             {
                 float t = (float)_vp.time;
@@ -345,7 +344,7 @@ namespace Mushroom.Dome
             var go = new GameObject("Hud");
             go.transform.SetParent(cam.transform, false);
             // 播放信息放在视线下方；缺视频的提示放在正前方
-            go.transform.localPosition = new Vector3(0f, _vp == null ? 0f : -0.2f, 0.9f);
+            go.transform.localPosition = new Vector3(0f, _missing ? 0f : -0.2f, 0.9f);
             _hud = go.AddComponent<TextMesh>();
             _hud.font = _font;
             _hud.fontSize = 64;
